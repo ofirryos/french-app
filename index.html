@@ -191,6 +191,11 @@ input.from-dict{border-color:var(--blue);background:#F0F6FF}
 .menu-item-icon{font-size:22px;width:28px;text-align:center}
 .menu-sep{height:1px;background:#F0F0F5;margin:4px 0}
 .menu-cancel{padding:16px 24px;text-align:center;color:var(--red);font-size:16px;font-weight:600;cursor:pointer}
+.move-menu-title-row{position:relative;display:flex;align-items:center;justify-content:center;margin-bottom:16px;min-height:32px}
+.move-menu-title-row .modal-title{margin:0}
+.move-menu-back{position:absolute;left:0;width:36px;height:36px;border:0;background:transparent;color:var(--blue);font-size:25px;line-height:1;cursor:pointer}
+.move-menu-select{width:100%;min-width:0;padding:0 4px;border:0;outline:0;background:transparent;color:#000;font:inherit;direction:rtl;appearance:none;-webkit-appearance:none;cursor:pointer}
+.move-menu-select-row{min-height:58px}
 
 /* ── SELECT ── */
 .select-field{width:100%;padding:12px 14px;border:1.5px solid #E5E5EA;border-radius:10px;font-size:16px;outline:none;background:#fff;color:#000;appearance:none;-webkit-appearance:none;margin-bottom:12px}
@@ -1159,12 +1164,16 @@ function showMixedListPicker(){
 }
 function showMoveWord(list,idx){
   const word=list.words[idx],entries=collectLists(appState.folders).filter(e=>e.list.id!==list.id);if(!entries.length){alert('אין רשימת יעד אחרת');return;}
-  const frag=document.createDocumentFragment();const title=mk('div','modal-title','העבר מילה');frag.appendChild(title);
-  const back=document.createElement('button');back.className='btn btn-secondary';back.textContent='← חזרה לתפריט המילה';back.onclick=()=>showWordMenu(list,idx);frag.appendChild(back);
-  frag.appendChild(mk('div','modal-label','תיקיית יעד:'));const folderSel=document.createElement('select');folderSel.className='input';
-  const folders=[...new Map(entries.map(e=>[e.folder.id,e.folder])).values()];for(const f of folders){const o=document.createElement('option');o.value=f.id;o.textContent=(findFolderPath(f.id,appState.folders)||[]).map(x=>x.name).join(' / ');folderSel.appendChild(o);}frag.appendChild(folderSel);
-  frag.appendChild(mk('div','modal-label','רשימת יעד:'));const listSel=document.createElement('select');listSel.className='input';frag.appendChild(listSel);
-  function fillLists(){listSel.innerHTML='';for(const e of entries.filter(x=>x.folder.id===folderSel.value)){const o=document.createElement('option');o.value=e.list.id;o.textContent=e.list.name;listSel.appendChild(o);}}folderSel.onchange=fillLists;fillLists();
+  const frag=document.createDocumentFragment();const titleRow=document.createElement('div');titleRow.className='move-menu-title-row';
+  const title=mk('div','modal-title','העבר מילה');titleRow.appendChild(title);
+  const back=document.createElement('button');back.className='move-menu-back';back.type='button';back.setAttribute('aria-label','חזרה לתפריט המילה');back.textContent='←';back.onclick=()=>showWordMenu(list,idx);titleRow.appendChild(back);frag.appendChild(titleRow);
+  const folders=[...new Map(entries.map(e=>[e.folder.id,e.folder])).values()];
+  const folderRow=document.createElement('label');folderRow.className='menu-item move-menu-select-row';folderRow.appendChild(mk('span','menu-item-icon','📁'));
+  const folderSel=document.createElement('select');folderSel.className='move-menu-select';folderSel.setAttribute('aria-label','תיקיית יעד');
+  for(const f of folders){const o=document.createElement('option');o.value=f.id;o.textContent='תיקיית יעד: '+(findFolderPath(f.id,appState.folders)||[]).map(x=>x.name).join(' / ');folderSel.appendChild(o);}folderRow.appendChild(folderSel);folderRow.appendChild(mk('span','menu-item-icon','⌄'));frag.appendChild(folderRow);frag.appendChild(mk('div','menu-sep',''));
+  const listRow=document.createElement('label');listRow.className='menu-item move-menu-select-row';listRow.appendChild(mk('span','menu-item-icon','📝'));
+  const listSel=document.createElement('select');listSel.className='move-menu-select';listSel.setAttribute('aria-label','רשימת יעד');listRow.appendChild(listSel);listRow.appendChild(mk('span','menu-item-icon','⌄'));frag.appendChild(listRow);
+  function fillLists(){listSel.innerHTML='';for(const e of entries.filter(x=>x.folder.id===folderSel.value)){const o=document.createElement('option');o.value=e.list.id;o.textContent='רשימת יעד: '+e.list.name;listSel.appendChild(o);}}folderSel.onchange=fillLists;fillLists();
   const acts=document.createElement('div');acts.className='modal-actions';const move=document.createElement('button');move.className='btn btn-primary';move.textContent='העבר מילה';move.onclick=()=>{const target=findList(listSel.value,appState.folders);if(!target||target===list){alert('בחר רשימת יעד');return;}const duplicate=target.words.some(w=>w.fr.trim().toLowerCase()===word.fr.trim().toLowerCase()&&w.he.trim()===word.he.trim());if(!duplicate)target.words.push(word);list.words.splice(idx,1);saveState();closeModal();};acts.appendChild(move);frag.appendChild(acts);showModal(frag);
 }
 // Hard words appear twice in weighted pool → more likely to be selected
