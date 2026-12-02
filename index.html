@@ -1082,6 +1082,7 @@ let matchTimer=null;
 let activeFcWords=[];
 let activeMatchWords=[];
 let activeQuizWords=[];
+let activeGameWords=[];
 let fcState={};
 let mgState={};
 let qzState={};
@@ -1113,6 +1114,42 @@ function deleteFolder(id,folders){return folders.filter(f=>{if(f.id===id)return 
 function deleteList(id,folders){for(const f of folders){f.lists=f.lists.filter(l=>l.id!==id);if(f.subfolders)deleteList(id,f.subfolders);}}
 function countWords(folder){let n=0;for(const l of folder.lists)n+=l.words.length;for(const sf of(folder.subfolders||[]))n+=countWords(sf);return n;}
 function getAllWords(folders){let w=[];for(const f of folders){for(const l of f.lists)w.push(...l.words);if(f.subfolders)w.push(...getAllWords(f.subfolders));}return w;}
+function collectLists(folders,path=[],folderIds=[]){let out=[];for(const f of folders){const next=[...path,f.name],nextIds=[...folderIds,f.id];for(const l of f.lists)out.push({list:l,folder:f,path:next,folderIds:nextIds});out.push(...collectLists(f.subfolders||[],next,nextIds));}return out;}
+function markWordHard(fr,he,hard){for(const entry of collectLists(appState.folders)){const w=entry.list.words.find(x=>x.fr===fr&&x.he===he);if(w)w.hard=hard;}saveState();}
+function switchGame(mode){
+  const words=[...(activeGameWords.length?activeGameWords:activeFcWords)];if(!words.length)return;
+  stopMatchTimer();currentScreen=mode;activeGameWords=words;
+  if(mode==='flashcards'){activeFcWords=words;fcState={initialized:false};}
+  if(mode==='matching'){activeMatchWords=words;mgState={initialized:false};}
+  if(mode==='quiz'){activeQuizWords=words;qzState={initialized:false};}
+  render();
+}
+function renderGameSwitcher(screen){
+  const bar=document.createElement('div');bar.className='action-bar';bar.style.cssText='flex-shrink:0;gap:6px;padding:8px 0 0';
+  const options=[['flashcards','🃏 כרטיסיות'],['matching','🧠 זיכרון'],['quiz','🎯 התאמה']];
+  for(const [mode,label] of options){const b=document.createElement('button');b.className='btn '+(currentScreen===mode?'btn-primary':'btn-secondary');b.style.cssText='font-size:12px;padding:9px 5px';b.textContent=label;b.onclick=()=>{if(currentScreen!==mode)switchGame(mode);};bar.appendChild(b);}
+  screen.appendChild(bar);
+}
+function showMixedListPicker(){
+  const entries=collectLists(appState.folders);if(!entries.length){alert('אין רשימות לבחירה');return;}
+  const frag=document.createDocumentFragment();frag.appendChild(mk('div','modal-title','בחר רשימות למשחק משולב'));
+  const checks=[];
+  const selectedFolderPath=currentFolderId?findFolderPath(currentFolderId,appState.folders)||[]:[];
+  for(const e of entries){const row=document.createElement('label');row.style.cssText='display:flex;gap:10px;align-items:center;padding:10px 4px;border-bottom:1px solid #eee';const cb=document.createElement('input');cb.type='checkbox';cb.value=e.list.id;cb.checked=selectedFolderPath.some(f=>e.folderIds.includes(f.id));checks.push({cb,...e});row.appendChild(cb);row.appendChild(mk('span','',''+e.path.concat(e.list.name).join(' / ')+` (${e.list.words.length})`));frag.appendChild(row);}
+  const launch=document.createElement('div');launch.className='modal-actions';
+  for(const [mode,label] of [['flashcards','🃏 כרטיסיות'],['matching','🧠 זיכרון'],['quiz','🎯 התאמה']]){const b=document.createElement('button');b.className='btn btn-primary';b.style.fontSize='12px';b.textContent=label;b.onclick=()=>{const words=checks.filter(x=>x.cb.checked).flatMap(x=>x.list.words);if(!words.length){alert('בחר לפחות רשימה אחת');return;}const unique=[...new Map(words.map(w=>[w.fr+'|'+w.he,w])).values()];activeGameWords=unique;closeModal();navHistory=[];currentListId=null;if(mode==='flashcards'){activeFcWords=unique;fcState={initialized:false};}else if(mode==='matching'){activeMatchWords=unique;mgState={initialized:false};}else{activeQuizWords=unique;qzState={initialized:false};}currentScreen=mode;render();};launch.appendChild(b);}
+  frag.appendChild(launch);showModal(frag);
+}
+function showMoveWord(list,idx){
+  const word=list.words[idx],entries=collectLists(appState.folders).filter(e=>e.list.id!==list.id);if(!entries.length){alert('אין רשימת יעד אחרת');return;}
+  const frag=document.createDocumentFragment();const title=mk('div','modal-title','העבר מילה');frag.appendChild(title);
+  const back=document.createElement('button');back.className='btn btn-secondary';back.textContent='← חזרה לתפריט המילה';back.onclick=()=>showWordMenu(list,idx);frag.appendChild(back);
+  frag.appendChild(mk('div','modal-label','תיקיית יעד:'));const folderSel=document.createElement('select');folderSel.className='input';
+  const folders=[...new Map(entries.map(e=>[e.folder.id,e.folder])).values()];for(const f of folders){const o=document.createElement('option');o.value=f.id;o.textContent=(findFolderPath(f.id,appState.folders)||[]).map(x=>x.name).join(' / ');folderSel.appendChild(o);}frag.appendChild(folderSel);
+  frag.appendChild(mk('div','modal-label','רשימת יעד:'));const listSel=document.createElement('select');listSel.className='input';frag.appendChild(listSel);
+  function fillLists(){listSel.innerHTML='';for(const e of entries.filter(x=>x.folder.id===folderSel.value)){const o=document.createElement('option');o.value=e.list.id;o.textContent=e.list.name;listSel.appendChild(o);}}folderSel.onchange=fillLists;fillLists();
+  const acts=document.createElement('div');acts.className='modal-actions';const move=document.createElement('button');move.className='btn btn-primary';move.textContent='העבר מילה';move.onclick=()=>{const target=findList(listSel.value,appState.folders);if(!target||target===list){alert('בחר רשימת יעד');return;}const duplicate=target.words.some(w=>w.fr.trim().toLowerCase()===word.fr.trim().toLowerCase()&&w.he.trim()===word.he.trim());if(!duplicate)target.words.push(word);list.words.splice(idx,1);saveState();closeModal();};acts.appendChild(move);frag.appendChild(acts);showModal(frag);
+}
 // Hard words appear twice in weighted pool → more likely to be selected
 function weightedWords(words){const p=[];for(const w of words){p.push(w);if(w.hard)p.push(w);}return p;}
 
@@ -1155,6 +1192,7 @@ function navigate(screen,data={}){
   if(data.fcWords)activeFcWords=data.fcWords;
   if(data.matchWords)activeMatchWords=data.matchWords;
   if(data.quizWords)activeQuizWords=data.quizWords;
+  if(data.gameWords)activeGameWords=data.gameWords;
   render();
 }
 function goBack(){
@@ -1272,6 +1310,8 @@ function render(){
   else if(currentScreen==='flashcards')renderFlashcards(screen);
   else if(currentScreen==='matching')renderMatching(screen);
   else if(currentScreen==='quiz')renderQuiz(screen);
+
+  if(['flashcards','matching','quiz'].includes(currentScreen))renderGameSwitcher(screen);
 
   app.appendChild(screen);
 
@@ -1432,12 +1472,7 @@ function renderHome(screen){
   const allBtn=document.createElement('button');
   allBtn.className='link-btn';
   allBtn.textContent='🧠 כל המילים';
-  allBtn.onclick=()=>{
-    const words=getAllWords(appState.folders);
-    if(!words.length){alert('אין מילים עדיין');return;}
-    mgState={initialized:false};
-    navigate('matching',{matchWords:shuffle(weightedWords(words)).filter((w,i,a)=>a.findIndex(x=>x.fr===w.fr)===i).slice(0,8)});
-  };
+  allBtn.onclick=showMixedListPicker;
   sh.appendChild(allBtn);sh.appendChild(st);
   screen.appendChild(sh);
 
@@ -1456,6 +1491,8 @@ function renderFolder(screen){
   if(!f){goHome();return;}
 
   addRecent({id:f.id,name:f.name,type:'folder'});
+
+  const mixedBtn=document.createElement('button');mixedBtn.className='btn btn-secondary';mixedBtn.style.cssText='width:100%;margin-bottom:12px';mixedBtn.textContent='☑️ משחק משולב מרשימות';mixedBtn.onclick=showMixedListPicker;screen.appendChild(mixedBtn);
 
   if(!(f.subfolders||[]).length&&!f.lists.length){
     const firstBtn=document.createElement('button');
@@ -1488,7 +1525,7 @@ function renderList(screen){
   fcBtn.onclick=()=>{
     if(!l.words.length){alert('אין מילים ברשימה');return;}
     fcState={initialized:false};
-    navigate('flashcards',{fcWords:[...l.words]});
+    navigate('flashcards',{fcWords:[...l.words],gameWords:[...l.words]});
   };
   const mgBtn=document.createElement('button');
   mgBtn.className='btn btn-secondary';
@@ -1497,7 +1534,7 @@ function renderList(screen){
   mgBtn.onclick=()=>{
     if(!l.words.length){alert('אין מילים ברשימה');return;}
     mgState={initialized:false};
-    navigate('matching',{matchWords:l.words});
+    navigate('matching',{matchWords:l.words,gameWords:[...l.words]});
   };
   const qzBtn=document.createElement('button');
   qzBtn.className='btn btn-secondary';
@@ -1506,7 +1543,7 @@ function renderList(screen){
   qzBtn.onclick=()=>{
     if(!l.words.length){alert('אין מילים ברשימה');return;}
     qzState={initialized:false};
-    navigate('quiz',{quizWords:l.words});
+    navigate('quiz',{quizWords:l.words,gameWords:[...l.words]});
   };
   ab.appendChild(fcBtn);
   ab.appendChild(mgBtn);
@@ -1609,8 +1646,8 @@ function renderList(screen){
       starBtn.onclick=e=>{e.stopPropagation();w.hard=!w.hard;saveState();render();};
 
       // Long press for delete menu
-      let lpt=null;
-      row.addEventListener('touchstart',()=>{lpt=setTimeout(()=>{lpt=null;showWordMenu(l,i);},500);},{passive:true});
+      let lpt=null,longPressed=false;
+      row.addEventListener('touchstart',()=>{lpt=setTimeout(()=>{lpt=null;longPressed=true;setTimeout(()=>{longPressed=false;},1000);showWordMenu(l,i);},500);},{passive:true});
       row.addEventListener('touchend',()=>{if(lpt){clearTimeout(lpt);lpt=null;}});
       row.addEventListener('touchmove',()=>{if(lpt){clearTimeout(lpt);lpt=null;}});
       row.addEventListener('contextmenu',e=>{e.preventDefault();showWordMenu(l,i);});
@@ -1620,7 +1657,7 @@ function renderList(screen){
       row.appendChild(heSpan);
       row.appendChild(ttsBtn);
       row.appendChild(starBtn);
-      row.onclick=e=>{if(e.target===ttsBtn||e.target===starBtn)return;showEditWordModal(l,i);};
+      row.onclick=e=>{if(longPressed){longPressed=false;e.preventDefault();return;}if(e.target===ttsBtn||e.target===starBtn)return;showEditWordModal(l,i);};
       screen.appendChild(row);
     }
   }
@@ -1645,29 +1682,12 @@ function renderFlashcards(screen){
   if(!fcState.words.length){
     const fin=document.createElement('div');fin.className='sfc-finish';
     const icon=mk('div','sfc-finish-icon',fcState.forgot.length?'🔁':'🎉');
-    const title=mk('div','sfc-finish-title',fcState.forgot.length?`${fcState.forgot.length} מילים לחזרה`:'מושלם! ידעת הכל');
-    const sub=mk('div','sfc-finish-sub',`ידעת: ${fcState.known.length} | שכחת: ${fcState.forgot.length}`);
+    const title=mk('div','sfc-finish-title','סיכום הסבב');
+    const sub=mk('div','sfc-finish-sub',`זכרת: ${fcState.known.length} | שכחת: ${fcState.forgot.length}`);
     fin.appendChild(icon);fin.appendChild(title);fin.appendChild(sub);
     const btns=document.createElement('div');btns.className='sfc-finish-actions';
-    if(fcState.forgot.length){
-      const repeatForgot=document.createElement('button');
-      repeatForgot.className='btn btn-primary';
-      repeatForgot.textContent='🔁 חזור על מה ששכחתי';
-      repeatForgot.onclick=()=>{
-        // שמור hard flag על מה ששכחתי
-        const list=findList(currentListId,appState.folders);
-        if(list){
-          for(const fw of fcState.forgot){
-            const match=list.words.find(w=>w.fr===fw.fr);
-            if(match)match.hard=true;
-          }
-          saveState();
-        }
-        fcState={words:shuffle([...fcState.forgot]).map(w=>({...w,_flipped:false})),forgot:[],known:[],initialized:true,dir:fcState.dir};
-        render();
-      };
-      btns.appendChild(repeatForgot);
-    }
+    const memory=document.createElement('button');memory.className='btn btn-primary';memory.textContent='🧠 משחק זיכרון';memory.onclick=()=>switchGame('matching');btns.appendChild(memory);
+    const matching=document.createElement('button');matching.className='btn btn-secondary';matching.textContent='🎯 משחק התאמה';matching.onclick=()=>switchGame('quiz');btns.appendChild(matching);
     const again=document.createElement('button');
     again.className='btn btn-secondary';
     again.textContent='🔄 התחל מהתחלה';
@@ -1760,13 +1780,11 @@ function renderFlashcards(screen){
           if(dir==='right'){
             fcState.known.push(w);
             // נקה hard flag אם ידע
-            const list=findList(currentListId,appState.folders);
-            if(list){const m=list.words.find(x=>x.fr===w.fr);if(m)m.hard=false;}
+            markWordHard(w.fr,w.he,false);
           } else {
             fcState.forgot.push(w);
             // סמן כ-hard
-            const list=findList(currentListId,appState.folders);
-            if(list){const m=list.words.find(x=>x.fr===w.fr);if(m)m.hard=true;}
+            markWordHard(w.fr,w.he,true);
           }
           saveState();
           wrap.remove();
@@ -1944,12 +1962,7 @@ function renderMatching(screen){
     const again=document.createElement('button');again.className='btn btn-primary';again.textContent='🔄 שחק שוב';
     again.onclick=()=>{mgState={initialized:false,pendingCountdown:mgState.countdown};render();};
     const more=document.createElement('button');more.className='btn btn-secondary';more.textContent='🔀 מילים חדשות';
-    more.onclick=()=>{
-      const all=getAllWords(appState.folders);
-      activeMatchWords=shuffle(all).slice(0,8);
-      mgState={initialized:false,pendingCountdown:mgState.countdown};
-      render();
-    };
+    more.onclick=()=>{activeMatchWords=[...activeGameWords];mgState={initialized:false,pendingCountdown:mgState.countdown};render();};
     fa.appendChild(again);fa.appendChild(more);fs.appendChild(fa);
     screen.appendChild(fs);
     return;
@@ -2830,6 +2843,7 @@ function showWordMenu(list,idx){
   const sheet=document.createElement('div');sheet.className='menu-sheet';
   const items=[
     {icon:'✏️',label:'ערוך מילה',fn:()=>{closeModal();showEditWordModal(list,idx);}},
+    {icon:'📦',label:'העבר מילה',fn:()=>showMoveWord(list,idx)},
     {icon:'🔊',label:'האזן למילה',fn:()=>{closeModal();speak(w.fr);}},
     {icon:'🗑',label:'מחק מילה',danger:true,fn:()=>{list.words.splice(idx,1);saveState();closeModal();}}
   ];
