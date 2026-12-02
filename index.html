@@ -1281,32 +1281,13 @@ function render(){
 
   // Right-side action buttons
   if(currentScreen==='home'){
-    const af=mkIconBtn('📁','הוסף תיקייה',()=>showAddFolderModal());
-    const al=mkIconBtn('📝','הוסף רשימה',()=>showAddListModal());
-    leftActs.appendChild(af);
-    leftActs.appendChild(al);
+    leftActs.appendChild(mkIconBtn('⋯','אפשרויות',showHomeMenu));
   } else if(currentScreen==='folder'&&!isGame){
     const folder=findFolder(currentFolderId,appState.folders);
-    if(folder){
-      const editBtn=mkIconBtn('✏️','ערוך שם',()=>showEditNameModal('folder',folder));
-      const delBtn=mkIconBtn('🗑','מחק תיקייה',()=>showDeleteModal('folder',folder));
-      delBtn.classList.add('danger');
-      const addBtn=mkIconBtn('⋯','הוסף',()=>showFolderAddMenu());
-      leftActs.appendChild(addBtn);
-      leftActs.appendChild(editBtn);
-      leftActs.appendChild(delBtn);
-    }
+    if(folder)leftActs.appendChild(mkIconBtn('⋯','אפשרויות תיקייה',showFolderMenu));
   } else if(currentScreen==='list'&&!isGame){
     const list=findList(currentListId,appState.folders);
-    if(list){
-      const expBtn=mkIconBtn('📤','ייצא רשימה',()=>exportList(list));
-      const editBtn=mkIconBtn('✏️','ערוך שם',()=>showEditNameModal('list',list));
-      const delBtn=mkIconBtn('🗑','מחק רשימה',()=>showDeleteModal('list',list));
-      delBtn.classList.add('danger');
-      leftActs.appendChild(expBtn);
-      leftActs.appendChild(editBtn);
-      leftActs.appendChild(delBtn);
-    }
+    if(list)leftActs.appendChild(mkIconBtn('⋯','אפשרויות רשימה',()=>showListMenu(list)));
   }
 
   const titleEl=document.createElement('div');
@@ -1443,39 +1424,6 @@ function makeBreadcrumb(){
 //  HOME SCREEN
 // ════════════════════════════════════════
 function renderHome(screen){
-  // Primary action: Add word
-  const addBtn=document.createElement('button');
-  addBtn.className='home-add-btn';
-  addBtn.innerHTML='➕ הוסף מילה חדשה';
-  addBtn.onclick=()=>{
-    const allLists=[];
-    function collectLists(folders){for(const f of folders){allLists.push(...f.lists);if(f.subfolders)collectLists(f.subfolders);}}
-    collectLists(appState.folders);
-    if(!allLists.length){alert('צור תחילה תיקייה ורשימה');return;}
-    if(allLists.length===1){showAddWordModal(allLists[0]);return;}
-    // show picker
-    const frag=document.createDocumentFragment();
-    frag.appendChild(mk('div','modal-title','בחר רשימה'));
-    for(const l of allLists){
-      const btn=document.createElement('button');
-      btn.className='btn btn-secondary';
-      btn.style.cssText='width:100%;margin-bottom:8px;text-align:right';
-      btn.textContent=l.name;
-      btn.onclick=()=>{closeModal();showAddWordModal(l);};
-      frag.appendChild(btn);
-    }
-    frag.appendChild(mkBtn('btn btn-secondary','ביטול',closeModal));
-    showModal(frag);
-  };
-  screen.appendChild(addBtn);
-
-  // Import button
-  const impBtn=document.createElement('button');
-  impBtn.style.cssText='width:100%;padding:12px;border-radius:12px;border:1.5px solid #E5E5EA;background:#fff;color:#3C3C43;font-size:15px;font-weight:600;cursor:pointer;margin-bottom:12px;display:flex;align-items:center;justify-content:center;gap:8px';
-  impBtn.innerHTML='📥 ייבא רשימת מילים';
-  impBtn.onclick=()=>triggerImport();
-  screen.appendChild(impBtn);
-
   // Recently added words
   const rw=appState.recentWords||[];
   if(rw.length>0){
@@ -1518,15 +1466,8 @@ function renderFolder(screen){
 
   addRecent({id:f.id,name:f.name,type:'folder'});
 
-  const mixedBtn=document.createElement('button');mixedBtn.className='btn btn-secondary';mixedBtn.style.cssText='width:100%;margin-bottom:12px';mixedBtn.textContent='☑️ משחק משולב מרשימות';mixedBtn.onclick=showMixedListPicker;screen.appendChild(mixedBtn);
-
   if(!(f.subfolders||[]).length&&!f.lists.length){
-    const firstBtn=document.createElement('button');
-    firstBtn.className='home-add-btn';
-    firstBtn.innerHTML='➕ הוסף מילה ראשונה';
-    firstBtn.onclick=()=>showQuickAddToFolder(f);
-    screen.appendChild(firstBtn);
-    screen.appendChild(makeEmpty('📂','התיקייה ריקה\nאפשר גם להוסיף תת-תיקייה או רשימה מהכפתורים למעלה'));
+    screen.appendChild(makeEmpty('📂','התיקייה ריקה\nפתח את תפריט ⋯ בכותרת כדי להוסיף תוכן'));
   }
   for(const sf of(f.subfolders||[]))renderFolderCard(screen,sf);
   for(const l of f.lists)renderListCard(screen,l);
@@ -2484,26 +2425,13 @@ function showDeleteModal(type,item){
   showModal(frag);
 }
 
-// ── Folder Add Menu ──
-function showFolderAddMenu(){
+function showActionSheet(items){
   const bg=document.createElement('div');
   bg.className='modal-bg';
   bg.style.alignItems='flex-end';
   bg.onclick=e=>{if(e.target===bg)closeModal();};
   const sheet=document.createElement('div');
   sheet.className='menu-sheet';
-
-  const items=[
-    {icon:'📁',label:'הוסף תת-תיקייה',fn:()=>{closeModal();showAddFolderModal();}},
-    {icon:'📝',label:'הוסף רשימה',fn:()=>{closeModal();showAddListModal(currentFolderId);}},
-    {icon:'💬',label:'הוסף מילה לראשונה ברשימה',fn:()=>{
-      const f=findFolder(currentFolderId,appState.folders);
-      if(!f||!f.lists.length){alert('צור קודם רשימה בתיקייה זו');closeModal();return;}
-      // If one list, add directly; else let user pick
-      if(f.lists.length===1){closeModal();showAddWordModal(f.lists[0]);}
-      else{closeModal();showPickListModal(f);}
-    }}
-  ];
 
   for(const item of items){
     const row=document.createElement('div');
@@ -2526,6 +2454,45 @@ function showFolderAddMenu(){
   bg.appendChild(sheet);
   activeModal=bg;
   render();
+}
+
+function showHomeMenu(){
+  showActionSheet([
+    {icon:'📥',label:'ייבוא רשימת מילים',fn:()=>{closeModal();triggerImport();}},
+    {icon:'📁',label:'הוסף תיקייה',fn:()=>{closeModal();showAddFolderModal();}},
+    {icon:'📝',label:'הוסף רשימה',fn:()=>{closeModal();showAddListModal();}},
+    {icon:'➕',label:'הוסף מילה חדשה',fn:()=>{closeModal();showAddWordPicker();}}
+  ]);
+}
+
+function showAddWordPicker(){
+  const allLists=collectLists(appState.folders).map(e=>e.list);
+  if(!allLists.length){alert('צור תחילה תיקייה ורשימה');return;}
+  if(allLists.length===1){showAddWordModal(allLists[0]);return;}
+  const frag=document.createDocumentFragment();frag.appendChild(mk('div','modal-title','בחר רשימה'));
+  for(const list of allLists){const btn=document.createElement('button');btn.className='btn btn-secondary';btn.style.cssText='width:100%;margin-bottom:8px;text-align:right';btn.textContent=list.name;btn.onclick=()=>{closeModal();showAddWordModal(list);};frag.appendChild(btn);}
+  frag.appendChild(mkBtn('btn btn-secondary','ביטול',closeModal));showModal(frag);
+}
+
+function showFolderMenu(){
+  const folder=findFolder(currentFolderId,appState.folders);if(!folder)return;
+  showActionSheet([
+    {icon:'📁',label:'הוסף תת-תיקייה',fn:()=>{closeModal();showAddFolderModal();}},
+    {icon:'📝',label:'הוסף רשימה',fn:()=>{closeModal();showAddListModal(folder.id);}},
+    {icon:'💬',label:'הוסף מילה ראשונה',fn:()=>{closeModal();if(!folder.lists.length)showQuickAddToFolder(folder);else if(folder.lists.length===1)showAddWordModal(folder.lists[0]);else showPickListModal(folder);}},
+    {icon:'☑️',label:'משחק משולב מרשימות',fn:()=>{closeModal();showMixedListPicker();}},
+    {icon:'✏️',label:'שנה שם תיקייה',fn:()=>{closeModal();showEditNameModal('folder',folder);}},
+    {icon:'🗑',label:'מחק',fn:()=>{closeModal();showDeleteModal('folder',folder);}}
+  ]);
+}
+
+function showListMenu(list){
+  showActionSheet([
+    {icon:'📥',label:'ייבוא מילים לרשימה',fn:()=>{closeModal();triggerImport(list);}},
+    {icon:'📤',label:'ייצא רשימה',fn:()=>{closeModal();exportList(list);}},
+    {icon:'✏️',label:'ערוך שם רשימה',fn:()=>{closeModal();showEditNameModal('list',list);}},
+    {icon:'🗑',label:'מחק רשימה',fn:()=>{closeModal();showDeleteModal('list',list);}}
+  ]);
 }
 
 function showPickListModal(folder){
@@ -2564,12 +2531,12 @@ function exportList(list){
   document.body.removeChild(a);URL.revokeObjectURL(url);
 }
 
-function triggerImport(){
+function triggerImport(targetList){
   const inp=document.createElement('input');
   inp.type='file';inp.accept='.json,application/json,image/*';
   inp.onchange=e=>{
     const file=e.target.files[0];if(!file)return;
-    if(file.type.startsWith('image/')){processImageImport(file);return;}
+    if(file.type.startsWith('image/')){processImageImport(file,targetList);return;}
     const reader=new FileReader();
     reader.onload=ev=>{
       try{
@@ -2578,7 +2545,7 @@ function triggerImport(){
         if(!words.length)throw new Error('הקובץ ריק');
         if(!words[0].fr||!words[0].he)throw new Error('פורמט לא מוכר');
         const suggestedName=data.listName||'';
-        processImport(words,suggestedName);
+        processImport(words,suggestedName,targetList);
       }catch(err){alert('שגיאה בקריאת הקובץ: '+err.message);}
     };
     reader.readAsText(file);
@@ -2603,7 +2570,7 @@ function loadTesseract(){
   return _tesseractLoading;
 }
 
-async function processImageImport(file){
+async function processImageImport(file,targetList){
   // מודאל טעינה
   const frag=document.createDocumentFragment();
   frag.appendChild(mk('div','modal-title','מעבד תמונה...'));
@@ -2626,7 +2593,7 @@ async function processImageImport(file){
     const pairs=matchOcrLines(heRes.data.lines,frRes.data.lines);
     closeModal();
     if(!pairs.length){alert('לא זוהו זוגות מילים. נסה תמונה ברורה יותר.');return;}
-    showOcrPreviewModal(pairs);
+    showOcrPreviewModal(pairs,targetList);
   }catch(e){closeModal();alert('שגיאה בעיבוד התמונה: '+e.message);}
 }
 
@@ -2684,7 +2651,7 @@ function parseOcrText(text){
   return pairs;
 }
 
-function showOcrPreviewModal(pairs){
+function showOcrPreviewModal(pairs,targetList){
   const frag=document.createDocumentFragment();
   const title=mk('div','modal-title',`זוהו ${pairs.length} מילים`);
   frag.appendChild(title);
@@ -2716,14 +2683,14 @@ function showOcrPreviewModal(pairs){
   acts.appendChild(mkBtn('btn btn-primary','ייבא',()=>{
     const toImport=active.filter(p=>!p._del&&p.fr&&p.he);
     if(!toImport.length){alert('לא נותרו מילים');return;}
-    closeModal();processImport(toImport,'');
+    closeModal();processImport(toImport,'',targetList);
   }));
   frag.appendChild(acts);
   showModal(frag);
 }
 
-function processImport(words,suggestedName){
-  // אסוף את כל ה-fr הקיימים
+function processImport(words,suggestedName,targetList){
+  // ברשימת יעד, בדוק כפילויות רק בה; בייבוא כללי בדוק בכל האפליקציה.
   const existingFr=new Set();
   function collectFr(folders){
     for(const f of folders){
@@ -2731,13 +2698,14 @@ function processImport(words,suggestedName){
       if(f.subfolders)collectFr(f.subfolders);
     }
   }
-  collectFr(appState.folders);
+  if(targetList)for(const w of targetList.words)existingFr.add(w.fr.trim().toLowerCase());
+  else collectFr(appState.folders);
   const newWords=words.filter(w=>w.fr&&w.he&&!existingFr.has(w.fr.trim().toLowerCase()));
   const skipped=words.length-newWords.length;
-  showImportSummaryModal(newWords,skipped,suggestedName);
+  showImportSummaryModal(newWords,skipped,suggestedName,targetList);
 }
 
-function showImportSummaryModal(newWords,skipped,suggestedName){
+function showImportSummaryModal(newWords,skipped,suggestedName,targetList){
   // בנה רשימת תיקיות
   const allFolders=[];
   function collectFolders(folders,path=''){
@@ -2780,6 +2748,7 @@ function showImportSummaryModal(newWords,skipped,suggestedName){
   toggle.style.cssText='display:flex;gap:8px;margin-bottom:12px';
   const btnNew=document.createElement('button');btnNew.className='fc-dir-btn active';btnNew.textContent='+ רשימה חדשה';
   const btnExist=document.createElement('button');btnExist.className='fc-dir-btn';btnExist.textContent='רשימה קיימת';
+  if(targetList){btnNew.style.display='none';btnExist.className='fc-dir-btn active';}
   toggle.appendChild(btnNew);toggle.appendChild(btnExist);
   frag.appendChild(toggle);
 
@@ -2797,20 +2766,22 @@ function showImportSummaryModal(newWords,skipped,suggestedName){
   if(!allFolders.length){const o=document.createElement('option');o.textContent='אין תיקיות';folderSel.appendChild(o);}
   newSection.appendChild(nameLabel);newSection.appendChild(nameInp);
   newSection.appendChild(folderLabel);newSection.appendChild(folderSel);
+  if(targetList)newSection.style.display='none';
   frag.appendChild(newSection);
 
   // סקשן רשימה קיימת
-  const existSection=document.createElement('div');existSection.style.display='none';
+  const existSection=document.createElement('div');existSection.style.display=targetList?'':'none';
   const existLabel=mk('div','modal-label','בחר רשימה:');
   const listSel=document.createElement('select');listSel.className='select-field';
   for(const {list,label} of allLists){
     const o=document.createElement('option');o.value=list.id;o.textContent=label;listSel.appendChild(o);
   }
+  if(targetList)listSel.value=targetList.id;
   if(!allLists.length){const o=document.createElement('option');o.textContent='אין רשימות קיימות';listSel.appendChild(o);}
   existSection.appendChild(existLabel);existSection.appendChild(listSel);
   frag.appendChild(existSection);
 
-  let mode='new';
+  let mode=targetList?'existing':'new';
   btnNew.onclick=()=>{mode='new';btnNew.className='fc-dir-btn active';btnExist.className='fc-dir-btn';newSection.style.display='';existSection.style.display='none';};
   btnExist.onclick=()=>{mode='existing';btnExist.className='fc-dir-btn active';btnNew.className='fc-dir-btn';existSection.style.display='';newSection.style.display='none';};
 
