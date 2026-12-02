@@ -1083,6 +1083,7 @@ let activeFcWords=[];
 let activeMatchWords=[];
 let activeQuizWords=[];
 let activeGameWords=[];
+let activeGameRound=0;
 let fcState={};
 let mgState={};
 let qzState={};
@@ -1116,13 +1117,29 @@ function countWords(folder){let n=0;for(const l of folder.lists)n+=l.words.lengt
 function getAllWords(folders){let w=[];for(const f of folders){for(const l of f.lists)w.push(...l.words);if(f.subfolders)w.push(...getAllWords(f.subfolders));}return w;}
 function collectLists(folders,path=[],folderIds=[]){let out=[];for(const f of folders){const next=[...path,f.name],nextIds=[...folderIds,f.id];for(const l of f.lists)out.push({list:l,folder:f,path:next,folderIds:nextIds});out.push(...collectLists(f.subfolders||[],next,nextIds));}return out;}
 function markWordHard(fr,he,hard){for(const entry of collectLists(appState.folders)){const w=entry.list.words.find(x=>x.fr===fr&&x.he===he);if(w)w.hard=hard;}saveState();}
-function switchGame(mode){
-  const words=[...(activeGameWords.length?activeGameWords:activeFcWords)];if(!words.length)return;
-  stopMatchTimer();currentScreen=mode;activeGameWords=words;
-  if(mode==='flashcards'){activeFcWords=words;fcState={initialized:false};}
-  if(mode==='matching'){activeMatchWords=words;mgState={initialized:false};}
-  if(mode==='quiz'){activeQuizWords=words;qzState={initialized:false};}
+function gameRoundSize(mode){return mode==='quiz'?10:mode==='matching'?6:Infinity;}
+function gameRoundCount(mode){return Math.max(1,Math.ceil(activeGameWords.length/gameRoundSize(mode)));}
+function getGameRoundWords(mode,index=activeGameRound){const size=gameRoundSize(mode);return Number.isFinite(size)?activeGameWords.slice(index*size,(index+1)*size):[...activeGameWords];}
+function advanceGameRound(mode){
+  if(activeGameRound+1>=gameRoundCount(mode))return;
+  activeGameRound++;
+  const words=getGameRoundWords(mode);
+  if(mode==='matching'){activeMatchWords=words;mgState={initialized:false,pendingCountdown:false};}
+  else if(mode==='quiz'){activeQuizWords=words;qzState={initialized:false,pendingDirection:qzState.direction||'fr2he'};}
   render();
+}
+function switchGame(mode,wordsOverride){
+  const source=wordsOverride||(activeGameWords.length?activeGameWords:activeFcWords);
+  const words=[...source];if(!words.length)return;
+  stopMatchTimer();currentScreen=mode;activeGameWords=words;activeGameRound=0;
+  if(mode==='flashcards'){activeFcWords=words;fcState={initialized:false};}
+  if(mode==='matching'){activeMatchWords=getGameRoundWords(mode);mgState={initialized:false};}
+  if(mode==='quiz'){activeQuizWords=getGameRoundWords(mode);qzState={initialized:false};}
+  render();
+}
+function renderGameRoundHeading(screen,mode){
+  const title=mk('div','section-title',`סיבוב ${activeGameRound+1} מתוך ${gameRoundCount(mode)}`);
+  title.style.cssText='text-align:center;margin:2px 0 8px;flex-shrink:0';screen.appendChild(title);
 }
 function renderGameSwitcher(screen){
   const bar=document.createElement('div');bar.className='action-bar';bar.style.cssText='flex-shrink:0;gap:6px;padding:8px 0 0';
@@ -1137,7 +1154,7 @@ function showMixedListPicker(){
   const selectedFolderPath=currentFolderId?findFolderPath(currentFolderId,appState.folders)||[]:[];
   for(const e of entries){const row=document.createElement('label');row.style.cssText='display:flex;gap:10px;align-items:center;padding:10px 4px;border-bottom:1px solid #eee';const cb=document.createElement('input');cb.type='checkbox';cb.value=e.list.id;cb.checked=selectedFolderPath.some(f=>e.folderIds.includes(f.id));checks.push({cb,...e});row.appendChild(cb);row.appendChild(mk('span','',''+e.path.concat(e.list.name).join(' / ')+` (${e.list.words.length})`));frag.appendChild(row);}
   const launch=document.createElement('div');launch.className='modal-actions';
-  for(const [mode,label] of [['flashcards','🃏 כרטיסיות'],['matching','🧠 זיכרון'],['quiz','🎯 התאמה']]){const b=document.createElement('button');b.className='btn btn-primary';b.style.fontSize='12px';b.textContent=label;b.onclick=()=>{const words=checks.filter(x=>x.cb.checked).flatMap(x=>x.list.words);if(!words.length){alert('בחר לפחות רשימה אחת');return;}const unique=[...new Map(words.map(w=>[w.fr+'|'+w.he,w])).values()];activeGameWords=unique;closeModal();navHistory=[];currentListId=null;if(mode==='flashcards'){activeFcWords=unique;fcState={initialized:false};}else if(mode==='matching'){activeMatchWords=unique;mgState={initialized:false};}else{activeQuizWords=unique;qzState={initialized:false};}currentScreen=mode;render();};launch.appendChild(b);}
+  for(const [mode,label] of [['flashcards','🃏 כרטיסיות'],['matching','🧠 זיכרון'],['quiz','🎯 התאמה']]){const b=document.createElement('button');b.className='btn btn-primary';b.style.fontSize='12px';b.textContent=label;b.onclick=()=>{const words=checks.filter(x=>x.cb.checked).flatMap(x=>x.list.words);if(!words.length){alert('בחר לפחות רשימה אחת');return;}const unique=[...new Map(words.map(w=>[w.fr+'|'+w.he,w])).values()];activeGameWords=unique;activeGameRound=0;closeModal();navHistory=[];currentListId=null;if(mode==='flashcards'){activeFcWords=unique;fcState={initialized:false};}else if(mode==='matching'){activeMatchWords=getGameRoundWords(mode);mgState={initialized:false};}else{activeQuizWords=getGameRoundWords(mode);qzState={initialized:false};}currentScreen=mode;render();};launch.appendChild(b);}
   frag.appendChild(launch);showModal(frag);
 }
 function showMoveWord(list,idx){
@@ -1192,7 +1209,7 @@ function navigate(screen,data={}){
   if(data.fcWords)activeFcWords=data.fcWords;
   if(data.matchWords)activeMatchWords=data.matchWords;
   if(data.quizWords)activeQuizWords=data.quizWords;
-  if(data.gameWords)activeGameWords=data.gameWords;
+  if(data.gameWords){activeGameWords=data.gameWords;activeGameRound=0;}
   render();
 }
 function goBack(){
@@ -1308,8 +1325,8 @@ function render(){
   else if(currentScreen==='folder')renderFolder(screen);
   else if(currentScreen==='list')renderList(screen);
   else if(currentScreen==='flashcards')renderFlashcards(screen);
-  else if(currentScreen==='matching')renderMatching(screen);
-  else if(currentScreen==='quiz')renderQuiz(screen);
+  else if(currentScreen==='matching'){renderGameRoundHeading(screen,'matching');renderMatching(screen);}
+  else if(currentScreen==='quiz'){renderGameRoundHeading(screen,'quiz');renderQuiz(screen);}
 
   if(['flashcards','matching','quiz'].includes(currentScreen))renderGameSwitcher(screen);
 
@@ -1686,12 +1703,13 @@ function renderFlashcards(screen){
     const sub=mk('div','sfc-finish-sub',`זכרת: ${fcState.known.length} | שכחת: ${fcState.forgot.length}`);
     fin.appendChild(icon);fin.appendChild(title);fin.appendChild(sub);
     const btns=document.createElement('div');btns.className='sfc-finish-actions';
-    const memory=document.createElement('button');memory.className='btn btn-primary';memory.textContent='🧠 משחק זיכרון';memory.onclick=()=>switchGame('matching');btns.appendChild(memory);
-    const matching=document.createElement('button');matching.className='btn btn-secondary';matching.textContent='🎯 משחק התאמה';matching.onclick=()=>switchGame('quiz');btns.appendChild(matching);
+    if(fcState.forgot.length)activeGameWords=fcState.forgot.map(w=>({...w}));
+    const memory=document.createElement('button');memory.className='btn btn-primary';memory.textContent='🧠 משחק זיכרון';memory.disabled=!fcState.forgot.length;memory.onclick=()=>switchGame('matching',fcState.forgot);btns.appendChild(memory);
+    const matching=document.createElement('button');matching.className='btn btn-secondary';matching.textContent='🎯 משחק התאמה';matching.disabled=!fcState.forgot.length;matching.onclick=()=>switchGame('quiz',fcState.forgot);btns.appendChild(matching);
     const again=document.createElement('button');
     again.className='btn btn-secondary';
     again.textContent='🔄 התחל מהתחלה';
-    again.onclick=()=>{fcState={initialized:false};render();};
+    again.onclick=()=>{activeGameWords=[...activeFcWords];activeGameRound=0;fcState={initialized:false};render();};
     btns.appendChild(again);
     fin.appendChild(btns);
     screen.appendChild(fin);
@@ -1848,12 +1866,11 @@ function updateMatchTimerDisplay(){
 }
 
 function renderMatching(screen){
-  const words=activeMatchWords;
+  const words=getGameRoundWords('matching');activeMatchWords=words;
   if(!words.length){goBack();return;}
 
   if(!mgState.initialized){
-    const key=currentListId||'global';
-    const pool=getWordPool(weightedWords([...words]),key,6);
+    const pool=[...words];
     const countdown=mgState.pendingCountdown||false;
     mgState={
       frCards:shuffle(pool.map((w,i)=>({...w,id:'fr'+i,done:false}))),
@@ -1959,11 +1976,13 @@ function renderMatching(screen){
     ${newHs?`<div class="finish-hs">🥇 שיא חדש!</div>`:(hs>0&&!isCountdown?`<div class="finish-hs">שיא: ${fmtTime(hs)}</div>`:'')}`;
 
     const fa=document.createElement('div');fa.className='finish-actions';
-    const again=document.createElement('button');again.className='btn btn-primary';again.textContent='🔄 שחק שוב';
+    if(activeGameRound+1<gameRoundCount('matching')){
+      const next=document.createElement('button');next.className='btn btn-primary';next.textContent=`המשך לסיבוב ${activeGameRound+2} מתוך ${gameRoundCount('matching')}`;
+      next.onclick=()=>advanceGameRound('matching');fa.appendChild(next);
+    }
+    const again=document.createElement('button');again.className='btn btn-secondary';again.textContent='🔄 שחק שוב בסיבוב הזה';
     again.onclick=()=>{mgState={initialized:false,pendingCountdown:mgState.countdown};render();};
-    const more=document.createElement('button');more.className='btn btn-secondary';more.textContent='🔀 מילים חדשות';
-    more.onclick=()=>{activeMatchWords=[...activeGameWords];mgState={initialized:false,pendingCountdown:mgState.countdown};render();};
-    fa.appendChild(again);fa.appendChild(more);fs.appendChild(fa);
+    fa.appendChild(again);fs.appendChild(fa);
     screen.appendChild(fs);
     return;
   }
@@ -2132,7 +2151,11 @@ function renderQuizFinish(screen,q){
     <div class="finish-title">${q.score} / ${q.questions.length} נכון</div>
     <div class="finish-sub">${pct}% הצלחה</div>`;
   const fa=document.createElement('div');fa.className='finish-actions';
-  const again=document.createElement('button');again.className='btn btn-primary';again.textContent='🔄 שחק שוב';
+  if(activeGameRound+1<gameRoundCount('quiz')){
+    const next=document.createElement('button');next.className='btn btn-primary';next.textContent=`המשך לסיבוב ${activeGameRound+2} מתוך ${gameRoundCount('quiz')}`;
+    next.onclick=()=>advanceGameRound('quiz');fa.appendChild(next);
+  }
+  const again=document.createElement('button');again.className='btn btn-secondary';again.textContent='🔄 שחק שוב בסיבוב הזה';
   again.onclick=()=>{qzState={pendingDirection:q.direction,locked:false,initialized:false};render();};
   const flip=document.createElement('button');flip.className='btn btn-secondary';
   flip.textContent=q.direction==='fr2he'?'🔀 עברית ← צרפתית':'🔀 צרפתית ← עברית';
@@ -2144,12 +2167,12 @@ function renderQuizFinish(screen,q){
 }
 
 function renderQuiz(screen){
+  activeQuizWords=getGameRoundWords('quiz');
   if(!activeQuizWords.length){goBack();return;}
 
   if(!qzState.initialized){
     const dir=qzState.pendingDirection||'fr2he';
-    const key='quiz_'+(currentListId||'global');
-    const pool=getWordPool(weightedWords([...activeQuizWords]),key,10);
+    const pool=shuffle([...activeQuizWords]);
     qzState={direction:dir,questions:pool,idx:0,score:0,options:null,locked:false,initialized:true,pendingDirection:dir};
   }
   const q=qzState;
